@@ -38,6 +38,14 @@ namespace FullscreenKit
                     add("Keep the file extension when renaming", () => OnOff(s.KeepExtension), () => s.KeepExtension = !s.KeepExtension);
                     add("Update library paths after renaming", () => OnOff(s.UpdateLibraryPaths), () => s.UpdateLibraryPaths = !s.UpdateLibraryPaths);
                     break;
+                case PickMode.Copy:
+                    add("When the name already exists", () => s.CopyConflict == 1 ? "Keep both (add a number)" : "Skip it",
+                        () => s.CopyConflict = s.CopyConflict == 1 ? 0 : 1);
+                    break;
+                case PickMode.Delete:
+                    add("Delete to", () => s.DeletePermanent ? "Permanently (cannot be undone)" : "Recycle Bin", () => s.DeletePermanent = !s.DeletePermanent);
+                    add("Ask before deleting", () => OnOff(s.ConfirmDelete), () => s.ConfirmDelete = !s.ConfirmDelete);
+                    break;
                 default:
                     add("Suggested name for a new folder", () => s.DefaultFolderName,
                         () => EditText("Suggested name for new folders", s.DefaultFolderName, v => s.DefaultFolderName = v));

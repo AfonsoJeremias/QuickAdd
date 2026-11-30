@@ -25,6 +25,10 @@ namespace FullscreenKit
         // move / rename
         [DataMember] public bool UpdateLibraryPaths { get; set; }
         [DataMember] public int MoveConflict { get; set; }        // 0 skip, 1 keep both
+        [DataMember] public int CopyConflict { get; set; }        // 0 skip, 1 keep both
+        // delete
+        [DataMember] public bool DeletePermanent { get; set; }    // false = Recycle Bin (default), true = permanently
+        [DataMember] public bool ConfirmDelete { get; set; }
         [DataMember] public bool KeepExtension { get; set; }
 
         static QuickSettings current = new QuickSettings();
@@ -42,7 +46,8 @@ namespace FullscreenKit
             RememberLastFolder = true; LastFolder = "";
             AskNamesAdd = true; SelectAdded = true;
             DefaultFolderName = "New folder"; DefaultFileName = "New file.txt"; OpenNewFolder = true;
-            UpdateLibraryPaths = true; MoveConflict = 0; KeepExtension = true;
+            UpdateLibraryPaths = true; MoveConflict = 0; CopyConflict = 0; KeepExtension = true;
+            DeletePermanent = false; ConfirmDelete = true;
         }
 
         /// <summary>Resets the options but keeps the last folder.</summary>

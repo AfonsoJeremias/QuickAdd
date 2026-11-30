@@ -20,7 +20,7 @@ namespace QuickAdd
 
         public override Guid Id { get; } = new Guid("c1a5e0d2-7b3f-4e6a-9d18-5f2b8a4c7e91");
 
-        public QuickAddPlugin(IPlayniteAPI api) : base(api) { MoveManager.Init(api); }
+        public QuickAddPlugin(IPlayniteAPI api) : base(api) { FileJobManager.Init(api); }
 
         public override IEnumerable<MainMenuItem> GetMainMenuItems(GetMainMenuItemsArgs args)
         {
@@ -49,7 +49,7 @@ namespace QuickAdd
             PickerHost.Configure(PlayniteApi, GetPluginUserDataPath()); // idempotent safety net
             LibraryIndex.Refresh(PlayniteApi);
 
-            var paths = PickerHost.PickFiles(PlayniteApi, "Quick Add", Exts, null, true, true, true, true);
+            var paths = PickerHost.PickFiles(PlayniteApi, "Quick Add", Exts, null, true, true, true, true, true, true);
             if (paths == null || paths.Count == 0) return;
 
             var settings = QuickSettings.Current;

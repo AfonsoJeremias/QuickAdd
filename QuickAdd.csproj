@@ -29,5 +29,7 @@
     <!-- removed in this version: the metadata download -->
     <Compile Remove="Shared\MetadataFetcher.cs" />
     <Compile Remove="Shared\MetadataManager.cs" />
+    <!-- replaced by FileJobManager.cs (move + copy + delete) -->
+    <Compile Remove="Shared\MoveManager.cs" />
   </ItemGroup>
 </Project>

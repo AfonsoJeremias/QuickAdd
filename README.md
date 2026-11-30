@@ -23,10 +23,17 @@ Navigate with the D-pad or the left stick (hold up/down to scroll fast). Switch 
 |---|---|---|---|
 | **ADD** | open folder / add the highlighted file (plus the marked ones) | mark file | add the marked files |
 | **MOVE** | open folder | mark file or folder | move the marked items into the folder you are in |
+| **COPY** | open folder | mark file or folder | copy the marked items into the folder you are in |
 | **RENAME** | open folder | mark file or folder | rename the marked items (or the highlighted one) on disk |
 | **CREATE** | open folder | new folder | new file |
+| **DELETE** | open folder | mark file or folder | delete the marked items (or the highlighted one) |
 
 Keyboard: arrows, Enter, Esc/Backspace, Space (mark / new folder), Y, F2 (options), Ctrl+Enter (Start), Tab (next mode).
+
+## Places (Y)
+Desktop, Documents, Downloads, **AppData** (of the user that is logged in), Start menu, the **Recycle Bin** of every drive that has one, and your drives.
+
+The Recycle Bin shows the items with their **original names** (and where they came from and when they were deleted), not Windows' internal `$R...` names. Moving or copying something out of it gives it its original name back, so MOVE works as a "restore to this folder".
 
 ## ADD
 * Mark several games with **X** (even in different folders) and press **Start** to add them all at once.
@@ -40,13 +47,13 @@ Keyboard: arrows, Enter, Esc/Backspace, Space (mark / new folder), Y, F2 (option
 > To get covers, descriptions, genres and so on, **update your Playnite library** (or use Playnite's own *Download metadata*):
 > Playnite then applies your own metadata settings and sources.
 
-## MOVE
-* Lists **every kind of file**, and folders too.
+## MOVE and COPY
+* List **every kind of file**, and folders too.
 * Mark items with **X**, open the destination folder and press **Start**.
-* Runs in the background with a progress bar and a notification when it finishes. You can close the browser meanwhile; the bar is back when you reopen it. Several moves are queued.
-* Same drive: instant. Other drive: copied with progress, and the original is deleted only after everything was copied.
-* If the name already exists at the destination: skip it, or keep both (adds a number).
-* Updates the paths of library games that pointed to what you moved (optional).
+* Run in the background with a progress bar and a notification when they finish. You can close the browser meanwhile; the bar is back when you reopen it. Several jobs are queued, and the list refreshes when a job ends.
+* MOVE on the same drive is instant. Between drives (and always for COPY) the data is copied with progress; with MOVE the original is deleted only after everything was copied.
+* If the name already exists at the destination: skip it, or keep both (adds a number). Each mode has its own setting.
+* MOVE updates the paths of library games that pointed to what you moved (optional).
 
 ## RENAME
 * Renames the **real files and folders on disk**, not just a name in Playnite.
@@ -58,7 +65,14 @@ Keyboard: arrows, Enter, Esc/Backspace, Space (mark / new folder), Y, F2 (option
 * The name is typed with Playnite's on-screen keyboard, with a suggestion that is already free ("New folder", "New folder (2)", "New file.txt"...). Cancel does nothing.
 * An existing name is never overwritten, and invalid names are refused.
 * Right after creating a folder you go into it (optional); a new file is highlighted in the list.
-* You must be inside a folder: at the "Places and drives" screen there is nowhere to create.
+
+## DELETE
+* **Start** deletes the marked items, or the highlighted one if nothing is marked.
+* **Recycle Bin by default**; switch to **permanent** deletion in the options. The top of the screen always shows which one is active.
+* It **asks before deleting** (option) and says whether it is going to the Recycle Bin or is permanent.
+* **Protected:** drive roots, the Windows folder (and everything in it), Program Files, ProgramData, your user profile, AppData, Desktop and Documents themselves can't be deleted.
+* Things that are already in the Recycle Bin can only be deleted permanently.
+* Runs in the background with a progress bar and a notification with the result.
 
 ## Options (Select)
 Each mode has its own list:
@@ -67,19 +81,22 @@ Each mode has its own list:
 |---|---|
 | ADD | ask each name, select the new games |
 | MOVE | name conflict policy (skip / keep both), update library paths |
+| COPY | name conflict policy (skip / keep both) |
 | RENAME | keep file extension, update library paths |
 | CREATE | suggested folder name, suggested file name, go into a new folder after creating it |
+| DELETE | delete to (Recycle Bin / permanently), ask before deleting |
 | All | sort by name / date / size, order, show hidden files, open in the last folder, reset all |
 
 Options are saved in `settings.json` in the extension's data folder.
 
 ## Notes
-* While Playnite's on-screen keyboard is open, the extension ignores the controller, so typing never moves its menu.
-* **Desktop mode** falls back to standard Windows dialogs (Explorer-style folder picker, multi-select file picker). Move, Rename and Create are Fullscreen only.
+* While Playnite's on-screen keyboard or a Playnite dialog is open, the extension ignores the controller, so typing never moves its menu.
+* **Desktop mode** falls back to standard Windows dialogs (Explorer-style folder picker, multi-select file picker). The other modes are Fullscreen only.
 * Requires a Playnite version with API 6.12 or newer.
 
 ### Known limitations
-* **Library paths:** Move and Rename fix absolute paths and install folders. If you move only a subfolder inside a game's install folder, actions that are relative to it can still break.
+* **Recycle Bin:** if Windows can't send an item to the Recycle Bin (it is too big for the bin, or the drive has no bin), Windows shows its own warning on the desktop instead of deleting it silently. Answer it with the keyboard or mouse; answering No keeps the item.
+* **Library paths:** Move and Rename fix absolute paths and install folders. If you move only a subfolder inside a game's install folder, actions that are relative to it can still break. Deleting a game's folder does not remove the game from your library.
 * If Playnite is closed in the middle of a copy between drives, the originals are untouched, but a partial copy may remain at the destination.
 
 ## Build and release

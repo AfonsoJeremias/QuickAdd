@@ -50,6 +50,37 @@ namespace FullscreenKit
             catch (Exception ex) { error = ex.Message; return false; }
         }
 
+        /// <summary>Drive roots, the Windows folder (and everything in it) and the user's main folders can't be deleted.</summary>
+        public static bool IsProtected(string path)
+        {
+            try
+            {
+                var full = Path.GetFullPath(path).TrimEnd('\\');
+                var root = (Path.GetPathRoot(full) ?? "").TrimEnd('\\');
+                if (string.Equals(full, root, StringComparison.OrdinalIgnoreCase)) return true;
+
+                var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows).TrimEnd('\\');
+                if (windows.Length > 0 && (string.Equals(full, windows, StringComparison.OrdinalIgnoreCase) ||
+                                           full.StartsWith(windows + "\\", StringComparison.OrdinalIgnoreCase))) return true;
+
+                var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                var exact = new[]
+                {
+                    Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                    Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+                    Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                    profile,
+                    Path.Combine(profile, "AppData"),
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                    Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)
+                };
+                return exact.Any(p => !string.IsNullOrEmpty(p) && string.Equals(full, p.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase));
+            }
+            catch { return true; }
+        }
+
         /// <summary>Creates an empty file or a folder inside <paramref name="parent"/>. Never overwrites.</summary>
         public static bool TryCreate(string parent, string name, bool folder, out string path, out string error)
         {

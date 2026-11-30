@@ -23,12 +23,16 @@ namespace FullscreenKit
         public bool AllowMove { get; set; }
         public bool AllowRename { get; set; }
         public bool AllowCreate { get; set; }
+        public bool AllowCopy { get; set; }
+        public bool AllowDelete { get; set; }
         /// <summary>Add mode only. Lower-case with dot, e.g. ".exe". Empty = all files.</summary>
         public string[] Extensions { get; set; } = new string[0];
         public string StartPath { get; set; }
 
         /// <summary>(message, caption, default) -> text, or null if cancelled.</summary>
         public Func<string, string, string, string> PromptText { get; set; }
+        /// <summary>(message, caption) -> true if the user said Yes (used before deleting).</summary>
+        public Func<string, string, bool> Confirm { get; set; }
         /// <summary>true if the executable is already used by a game in the library.</summary>
         public Func<string, bool> IsInLibrary { get; set; }
         /// <summary>Fixes library paths after files were renamed: returns the number of games changed.</summary>
@@ -37,7 +41,7 @@ namespace FullscreenKit
     }
 
     public enum PickKind { Header, Place, Drive, Up, Use, Folder, File, Option }
-    public enum PickMode { Add, Move, Rename, Create }
+    public enum PickMode { Add, Move, Copy, Rename, Create, Delete }
     public enum PickPage { Browse, Options }
 
     public class PickItem : INotifyPropertyChanged
@@ -80,6 +84,8 @@ namespace FullscreenKit
         static readonly Brush MoveColor = new SolidColorBrush(Color.FromRgb(0xE0, 0x8A, 0x1E));
         static readonly Brush RenameColor = new SolidColorBrush(Color.FromRgb(0x9B, 0x5D, 0xD1));
         static readonly Brush CreateColor = new SolidColorBrush(Color.FromRgb(0x2A, 0xA6, 0xA0));
+        static readonly Brush CopyColor = new SolidColorBrush(Color.FromRgb(0x6F, 0xAF, 0x3D));
+        static readonly Brush DeleteColor = new SolidColorBrush(Color.FromRgb(0xD6, 0x45, 0x45));
         static readonly Brush KeyCapColor = new SolidColorBrush(Color.FromRgb(0x2A, 0x31, 0x38));
         static readonly Brush HintColor = new SolidColorBrush(Color.FromRgb(0xA0, 0xA8, 0xB0));
         static readonly Dictionary<string, Brush> FaceColors = new Dictionary<string, Brush>
@@ -99,6 +105,8 @@ namespace FullscreenKit
         readonly List<string> markedMove = new List<string>();
         readonly List<string> markedRename = new List<string>();
         readonly List<string> markedCreate = new List<string>(); // Create mode never marks anything
+        readonly List<string> markedCopy = new List<string>();
+        readonly List<string> markedDelete = new List<string>();
         readonly List<PickMode> modes = new List<PickMode>();
         readonly DispatcherTimer repeat = new DispatcherTimer();
         readonly DispatcherTimer toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
@@ -108,6 +116,7 @@ namespace FullscreenKit
         PickPage page = PickPage.Browse;
         string current; // null = places + drives
         int lastVerticalTick;
+        bool jobWasRunning;
 
         string lastAction;
         int lastActionTick;
@@ -122,6 +131,8 @@ namespace FullscreenKit
                     case PickMode.Move: return markedMove;
                     case PickMode.Rename: return markedRename;
                     case PickMode.Create: return markedCreate;
+                    case PickMode.Copy: return markedCopy;
+                    case PickMode.Delete: return markedDelete;
                     default: return markedAdd;
                 }
             }
@@ -133,12 +144,14 @@ namespace FullscreenKit
         {
             InitializeComponent();
             opt = options ?? new PickerOptions();
-            if (!opt.AllowMultiple || opt.FoldersOnly) { opt.AllowMove = false; opt.AllowRename = false; opt.AllowCreate = false; }
+            if (!opt.AllowMultiple || opt.FoldersOnly) { opt.AllowMove = false; opt.AllowRename = false; opt.AllowCreate = false; opt.AllowCopy = false; opt.AllowDelete = false; }
 
             modes.Add(PickMode.Add);
             if (opt.AllowMove) modes.Add(PickMode.Move);
+            if (opt.AllowCopy) modes.Add(PickMode.Copy);
             if (opt.AllowRename) modes.Add(PickMode.Rename);
             if (opt.AllowCreate) modes.Add(PickMode.Create);
+            if (opt.AllowDelete) modes.Add(PickMode.Delete);
 
             List.ItemsSource = items;
             UpdateModeUi();
@@ -157,7 +170,7 @@ namespace FullscreenKit
             Loaded += (s, e) =>
             {
                 Focus();
-                MoveManager.Changed -= OnJobsChanged; MoveManager.Changed += OnJobsChanged;
+                FileJobManager.Changed -= OnJobsChanged; FileJobManager.Changed += OnJobsChanged;
                 UpdateProgress();
             };
             Unloaded += (s, e) => { repeat.Stop(); Unsubscribe(); };
@@ -168,7 +181,7 @@ namespace FullscreenKit
 
         void Unsubscribe()
         {
-            MoveManager.Changed -= OnJobsChanged;
+            FileJobManager.Changed -= OnJobsChanged;
         }
 
         /// <summary>Stops a held direction (used when Playnite's on-screen keyboard takes over the pad).</summary>
@@ -335,6 +348,8 @@ namespace FullscreenKit
             }
             if (mode == PickMode.Move) { StartMove(); return; }
             if (mode == PickMode.Rename) { StartRename(); return; }
+            if (mode == PickMode.Copy) { StartCopy(); return; }
+            if (mode == PickMode.Delete) { StartDelete(); return; }
             if (mode == PickMode.Create) { CreateItem(false); return; } // Start = new file
             if (!opt.AllowMultiple) return;
 
@@ -370,7 +385,7 @@ namespace FullscreenKit
                 }
             }
 
-            MoveManager.Enqueue(markedMove.ToList(), current);
+            FileJobManager.Enqueue(markedMove.ToList(), current);
             markedMove.Clear();
             foreach (var i in items) i.Marked = false;
             RefreshTitle();
@@ -391,6 +406,7 @@ namespace FullscreenKit
             if (page == PickPage.Options) { CloseOptions(); return; }
 
             if (current == null) { Finish(null); return; }
+            if (RecycleBin.IsBinRoot(current)) { Navigate(null, current); return; } // the bin's parent can't be listed
             string parent = null;
             try { parent = Directory.GetParent(current)?.FullName; } catch { }
             Navigate(parent, current);
@@ -420,6 +436,8 @@ namespace FullscreenKit
                 case PickMode.Move: return MoveColor;
                 case PickMode.Rename: return RenameColor;
                 case PickMode.Create: return CreateColor;
+                case PickMode.Copy: return CopyColor;
+                case PickMode.Delete: return DeleteColor;
                 default: return AddColor;
             }
         }
@@ -462,10 +480,13 @@ namespace FullscreenKit
             else
             {
                 int n = Marks.Count;
-                if (n > 0) t += "   ·   " + n + (mode == PickMode.Move ? " to move" : mode == PickMode.Rename ? " to rename" : " marked");
+                if (n > 0)
+                    t += "   ·   " + n + (mode == PickMode.Move ? " to move" : mode == PickMode.Copy ? " to copy" :
+                                         mode == PickMode.Rename ? " to rename" : mode == PickMode.Delete ? " to delete" : " marked");
+                if (mode == PickMode.Delete) t += "   ·   " + (Settings.DeletePermanent ? "PERMANENT" : "Recycle Bin");
             }
             TitleText.Text = t;
-            if (page == PickPage.Browse && mode == PickMode.Rename) RenderHints(); // Start's label depends on the marks
+            if (page == PickPage.Browse && (mode == PickMode.Rename || mode == PickMode.Delete)) RenderHints(); // Start's label depends on the marks
         }
 
         void RenderHints()
@@ -498,6 +519,14 @@ namespace FullscreenKit
                     case PickMode.Rename:
                         add("A", "Open"); add("X", "Mark"); add("Y", "Places / drives"); add("B", "Back");
                         add("Start", markedRename.Count > 0 ? "Rename marked" : "Rename highlighted");
+                        break;
+                    case PickMode.Copy:
+                        add("A", "Open"); add("X", "Mark to copy"); add("Y", "Places / drives"); add("B", "Back");
+                        add("Start", "Copy here");
+                        break;
+                    case PickMode.Delete:
+                        add("A", "Open"); add("X", "Mark to delete"); add("Y", "Places / drives"); add("B", "Back");
+                        add("Start", markedDelete.Count > 0 ? "Delete marked" : "Delete highlighted");
                         break;
                     case PickMode.Create:
                         add("A", "Open"); add("X", "New folder"); add("Y", "Places / drives"); add("B", "Back");
@@ -554,20 +583,25 @@ namespace FullscreenKit
 
         void UpdateProgress()
         {
-            var m = MoveManager.Snapshot();
+            var m = FileJobManager.Snapshot();
             if (m.Running)
             {
                 toastTimer.Stop();
                 ProgressPanel.Visibility = Visibility.Visible;
                 MoveBar.Visibility = Visibility.Visible;
                 MoveBar.Value = m.Percent;
-                var text = string.IsNullOrEmpty(m.Name) ? "Moving…" : "Moving \"" + m.Name + "\"   " + m.Percent + "%";
+                var verb = string.IsNullOrEmpty(m.Verb) ? "Working" : m.Verb;
+                var text = string.IsNullOrEmpty(m.Name) ? verb + "…" : verb + " \"" + m.Name + "\"   " + m.Percent + "%";
                 if (m.Count > 1 && m.Index > 0) text += "   (" + m.Index + " of " + m.Count + ")";
                 if (m.Queued > 0) text += "   +" + m.Queued + " queued";
                 ProgressText.Text = text;
             }
             else if (!toastTimer.IsEnabled) ProgressPanel.Visibility = Visibility.Collapsed;
 
+            // a move / copy / delete just finished: show the folder as it is now
+            if (jobWasRunning && !m.Running && page == PickPage.Browse && current != null)
+                Navigate(current, (List.SelectedItem as PickItem)?.Path);
+            jobWasRunning = m.Running;
         }
 
         void ShowToast(string text)
@@ -615,6 +649,7 @@ namespace FullscreenKit
                 Tuple.Create("Desktop", Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)),
                 Tuple.Create("Documents", Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)),
                 Tuple.Create("Downloads", System.IO.Path.Combine(profile, "Downloads")),
+                Tuple.Create("AppData", System.IO.Path.Combine(profile, "AppData")),
                 Tuple.Create("Start menu", System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), "Programs")),
                 Tuple.Create("Start menu (all users)", System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu), "Programs"))
             };
@@ -623,6 +658,13 @@ namespace FullscreenKit
                 if (string.IsNullOrEmpty(p.Item2) || !Directory.Exists(p.Item2)) continue;
                 items.Add(new PickItem { Kind = PickKind.Place, Glyph = "\uE80F", Text = p.Item1, Sub = p.Item2, Path = p.Item2 });
             }
+
+            foreach (var bin in RecycleBin.UserFolders())
+                items.Add(new PickItem
+                {
+                    Kind = PickKind.Place, Glyph = "\uE74D", Path = bin, Sub = bin,
+                    Text = "Recycle Bin (" + System.IO.Path.GetPathRoot(bin).TrimEnd('\\') + ")"
+                });
 
             items.Add(new PickItem { Kind = PickKind.Header, Text = "DRIVES" });
             foreach (var d in DriveInfo.GetDrives())
@@ -645,6 +687,7 @@ namespace FullscreenKit
 
             string parent = null;
             try { parent = Directory.GetParent(path)?.FullName; } catch { }
+            if (RecycleBin.IsBinRoot(path)) parent = null; // the bin's parent can't be listed: Up goes to the places
             items.Add(new PickItem { Kind = PickKind.Up, Glyph = "\uE74A", Text = "Up a folder", Sub = parent ?? "Places and drives", Path = parent });
 
             bool hidden = Settings.ShowHidden;
@@ -666,11 +709,18 @@ namespace FullscreenKit
                             (exts.Length == 0 || exts.Contains(f.Extension.ToLowerInvariant()))).ToList();
             files = SortFiles(files).Take(mode == PickMode.Add ? MaxFiles : MaxFilesBig).ToList();
 
+            bool inBin = RecycleBin.IsInBin(path);
+            if (inBin)
+                files = files.Where(f => !f.Name.StartsWith("$I", StringComparison.OrdinalIgnoreCase) &&
+                                         !string.Equals(f.Name, "desktop.ini", StringComparison.OrdinalIgnoreCase)).ToList();
+
             if (dirs.Count > 0) items.Add(new PickItem { Kind = PickKind.Header, Text = "FOLDERS" });
             foreach (var d in dirs)
                 items.Add(new PickItem
                 {
-                    Kind = PickKind.Folder, Glyph = "\uE8B7", Text = d.Name, Path = d.FullName,
+                    Kind = PickKind.Folder, Glyph = "\uE8B7", Path = d.FullName,
+                    Text = inBin ? RecycleBin.DisplayName(d.FullName, d.Name) : d.Name,
+                    Sub = inBin ? RecycleBin.Describe(d.FullName) : null,
                     Marked = mode != PickMode.Add && Marks.Contains(d.FullName, StringComparer.OrdinalIgnoreCase)
                 });
             if (files.Count > 0) items.Add(new PickItem { Kind = PickKind.Header, Text = "FILES" });
@@ -679,8 +729,10 @@ namespace FullscreenKit
                 bool inLib = mode == PickMode.Add && opt.IsInLibrary != null && opt.IsInLibrary(f.FullName);
                 items.Add(new PickItem
                 {
-                    Kind = PickKind.File, Glyph = inLib ? "\uE7BA" : "\uE7FC", Text = f.Name, Path = f.FullName,
-                    Sub = f.LastWriteTime.ToString("d MMM yyyy, HH:mm") + "  ·  " + FormatSize(f.Length) + (inLib ? "  ·  already in library" : ""),
+                    Kind = PickKind.File, Glyph = inLib ? "\uE7BA" : "\uE7FC", Path = f.FullName,
+                    Text = inBin ? RecycleBin.DisplayName(f.FullName, f.Name) : f.Name,
+                    Sub = (inBin ? RecycleBin.Describe(f.FullName) : null) ??
+                          (f.LastWriteTime.ToString("d MMM yyyy, HH:mm") + "  ·  " + FormatSize(f.Length) + (inLib ? "  ·  already in library" : "")),
                     Tag = inLib ? "inlib" : null, Dim = inLib,
                     Marked = Marks.Contains(f.FullName, StringComparer.OrdinalIgnoreCase)
                 });

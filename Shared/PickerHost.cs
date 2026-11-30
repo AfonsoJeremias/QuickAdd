@@ -11,7 +11,7 @@ namespace FullscreenKit
     /// <summary>
     /// One entry point for picking folders / files.
     /// Desktop: native Windows dialogs. Fullscreen: FolderPickerView in a Playnite window sized to the Playnite window,
-    /// driven by OnControllerButtonStateChanged (Add / Move / Rename / Create modes).
+    /// driven by OnControllerButtonStateChanged (Add / Move / Copy / Rename / Create / Delete modes).
     /// Call Configure once, and forward OnControllerButtonStateChanged to RouteController.
     /// </summary>
     public static class PickerHost
@@ -22,7 +22,7 @@ namespace FullscreenKit
 
         public static void Configure(IPlayniteAPI api, string dataDirectory)
         {
-            MoveManager.Init(api);
+            FileJobManager.Init(api);
             QuickSettings.Load(dataDirectory); // no-op after the first call
         }
 
@@ -47,11 +47,12 @@ namespace FullscreenKit
         }
 
         /// <summary>
-        /// Fullscreen: X marks files, Start adds the marked ones; allowMove / allowRename / allowCreate enable the other modes
+        /// Fullscreen: X marks files, Start adds the marked ones; allowMove / allowCopy / allowRename / allowCreate / allowDelete enable the other modes
         /// (switch with left/right). Desktop: native multi-select file dialog.
         /// </summary>
         public static List<string> PickFiles(IPlayniteAPI api, string title, string[] extensions, string startPath = null,
-            bool allowMultiple = true, bool allowMove = false, bool allowRename = false, bool allowCreate = false)
+            bool allowMultiple = true, bool allowMove = false, bool allowRename = false, bool allowCreate = false,
+            bool allowCopy = false, bool allowDelete = false)
         {
             extensions = extensions ?? new string[0];
             if (api.ApplicationInfo.Mode == ApplicationMode.Desktop)
@@ -70,6 +71,7 @@ namespace FullscreenKit
             {
                 Title = title, FoldersOnly = false, AllowMultiple = allowMultiple,
                 AllowMove = allowMove, AllowRename = allowRename, AllowCreate = allowCreate,
+                AllowCopy = allowCopy, AllowDelete = allowDelete,
                 Extensions = extensions, StartPath = startPath
             });
             return result == null ? null : result.ToList();
@@ -98,6 +100,13 @@ namespace FullscreenKit
                     var r = api.Dialogs.SelectString(message, caption, defaultText ?? "");
                     return r.Result ? r.SelectedString : null;
                 }
+                finally { dialogOpen = false; dialogClosedTick = Environment.TickCount; }
+            };
+            options.Confirm = (text, caption) =>
+            {
+                active?.StopRepeat();
+                dialogOpen = true;
+                try { return api.Dialogs.ShowMessage(text, caption, MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes; }
                 finally { dialogOpen = false; dialogClosedTick = Environment.TickCount; }
             };
             options.IsInLibrary = LibraryIndex.Contains;
